@@ -6,7 +6,7 @@ import { estimateInput, estimateMeal, logMeal, logMealInput } from "./meals.js";
 import { applyPlan, proposeInput, proposePlan, updateProgress } from "./plans.js";
 import { reply, type Meta } from "./response.js";
 import { logSet, logSetInput } from "./sets.js";
-import { getSleep } from "./sleep.js";
+import { getImportedSleep } from "./sleep.js";
 import { commit, nutrition, replay } from "./state.js";
 import { loadDay, mutateDay } from "./store.js";
 import { estimateImage } from "./vision.js";
@@ -47,9 +47,9 @@ export function registerDayTools(
   const today = (input: z.infer<typeof planInput>) => reply(() => mutateDay(store, input.date, async state => {
     if (state.plan) return { result: { plan: state.plan, progress: progress(state) }, nextState: state };
     let sleep = null;
-    try { sleep = await getSleep(input.date, context); }
+    try { sleep = await getImportedSleep(input.date, context); }
     catch (error) {
-      if (!(error instanceof DomainError && error.code === "NOT_FOUND")) throw error;
+      if (!(error instanceof DomainError && (error.code === "NOT_FOUND" || error.code === "NOT_CONNECTED"))) throw error;
     }
     const proposed = proposePlan({ ...input, state }, sleep);
     const applied = applyPlan({
@@ -60,7 +60,7 @@ export function registerDayTools(
   }), meta);
   for (const name of ["get_today_plan", "propose_workout_plan"]) {
     server.registerTool(name, {
-      description: "Create and immediately save/apply today's sleep-adjusted plan. Existing plans are returned unchanged. No approval step.",
+      description: "Create and immediately save/apply today's plan. Only imported sleep can adjust targets. Existing plans are returned unchanged. No approval step.",
       inputSchema: planInput,
     }, today);
   }

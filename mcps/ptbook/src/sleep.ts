@@ -23,6 +23,16 @@ export async function getSleep(
     return { date, totalMinutes: 320, deepMinutes: 65, remMinutes: 70,
       efficiencyPct: 88, stages: null };
   }
+  return getImportedSleep(date, context);
+}
+
+export async function getImportedSleep(
+  date: string,
+  context: { readonly env: Env; readonly identity: Identity },
+): Promise<Sleep> {
+  if (context.identity.kind !== "owner") {
+    throw new DomainError("NOT_CONNECTED", "Imported sleep is not connected for this account.");
+  }
   if (date < "2026-11-01" || date > "2026-11-07") {
     throw new DomainError("NOT_FOUND", "Imported sleep covers only 2026-11-01 through 2026-11-07 KST.");
   }
