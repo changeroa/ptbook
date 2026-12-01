@@ -8,18 +8,6 @@ export async function authenticate(request: Request, env: Env): Promise<Identity
   const header = request.headers.get("authorization");
   if (!header?.startsWith("Bearer ")) return null;
   const token = header.slice(7);
-  const stagingToken = env.PTBOOK_HEALINE_OWNER_TOKEN;
-  if (new URL(request.url).href === "https://ptbook-staging.changeroa.workers.dev/mcp/" &&
-      env.PTBOOK_OWNER_SUB && stagingToken && /^[!-~]{32,8192}$/.test(stagingToken) &&
-      stagingToken !== env.PTBOOK_ADMIN_TOKEN && /^[!-~]{32,8192}$/.test(token)) {
-    const digest = async (value: string) => new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
-    );
-    const [expected, supplied] = await Promise.all([digest(stagingToken), digest(token)]);
-    let difference = 0;
-    for (let i = 0; i < expected.length; i++) difference |= expected[i]! ^ supplied[i]!;
-    if (difference === 0) return { kind: "owner", subject: env.PTBOOK_OWNER_SUB };
-  }
   // The operator credential is for private curl verification, never Guuey guest traffic.
   if (env.PTBOOK_ADMIN_TOKEN && token === env.PTBOOK_ADMIN_TOKEN) {
     return { kind: "owner", subject: "operator" };
