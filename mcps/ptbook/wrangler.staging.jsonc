@@ -17,6 +17,8 @@
   ],
   "vars": {
     "PTBOOK_AUTH_MODE": "healine-staging",
+    "PTBOOK_STAGING_MODEL_BASE_URL": "https://llm.iyen.dev/v1",
+    "PTBOOK_STAGING_MODEL": "gpt-6.2-sol",
     "PTBOOK_VISION_MODEL": "gpt-4.1-mini",
     "PTBOOK_DUMP_AS_OF": ""
   }

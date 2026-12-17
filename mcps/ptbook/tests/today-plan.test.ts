@@ -34,12 +34,13 @@ const database = {
     } };
   },
 };
-async function withTools(kind: Identity["kind"], mapped: boolean, body: (call: ToolCall) => Promise<void>) {
+async function withTools(kind: Identity["kind"], mapped: boolean, body: (call: ToolCall) => Promise<void>, overrides: Partial<Env> = {}) {
   const env = {
     DB: database as unknown as D1Database,
     PTBOOK_VISION_MODEL: "unused",
     PTBOOK_DUMP_AS_OF: "2026-11-07T01:00:00Z",
     ...(mapped ? { PTBOOK_HEALINE_SUB: "fixture-user" } : {}),
+    ...overrides,
   } satisfies Partial<Env>;
   const server = createServer({ env: env as Env, identity: { kind, subject: "test-account" },
     origin: "https://ptbook-staging.invalid" });
@@ -64,10 +65,10 @@ async function withTools(kind: Identity["kind"], mapped: boolean, body: (call: T
     await request("initialize", { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {},
       clientInfo: { name: "plan-regression", version: "1.0.0" } });
     await client.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    await body(async (name, args) => {
-      const result = await request("tools/call", { name, arguments: { date, ...args } });
+    await body(async (name, args, expectedOk = true) => {
+      const result = await request("tools/call", { name, arguments: { ...(name === "set_feedback" ? {} : { date }), ...args } });
       const envelope = JSON.parse((result.content as { text: string }[])[0]!.text);
-      expect(envelope.ok).toBe(true);
+      expect(envelope.ok).toBe(expectedOk);
       return envelope;
     });
   } finally {
@@ -75,7 +76,7 @@ async function withTools(kind: Identity["kind"], mapped: boolean, body: (call: T
   }
 }
 
-type ToolCall = (name: string, args?: Record<string, unknown>) => Promise<any>;
+type ToolCall = (name: string, args?: Record<string, unknown>, expectedOk?: boolean) => Promise<any>;
 const savedLedger = () => db.query("SELECT * FROM ptbook_day_state").all();
 const targets = (plan: {rows: {sets: number}[]}) => plan.rows.map(row => row.sets);
 
@@ -114,4 +115,77 @@ test("an owner without a configured sleep mapping can save a default plan", asyn
     expect(targets(result.plan)).toEqual([3, 3, 3]);
     expect(result.plan.sleepDate).toBeNull();
   });
+});
+
+const stagingTextEnv = {
+  PTBOOK_AUTH_MODE: "healine-staging",
+  PTBOOK_STAGING_MODEL_BASE_URL: "https://llm.iyen.dev/v1",
+  PTBOOK_STAGING_MODEL: "gpt-6.2-sol",
+  PTBOOK_STAGING_MODEL_API_KEY: "test-only-key",
+} satisfies Partial<Env>;
+
+function stubStagingText(...outputs: string[]) {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    expect(request.url).toBe("https://llm.iyen.dev/v1/responses");
+    expect(request.headers.get("authorization")).toBe("Bearer test-only-key");
+    expect(request.redirect).toBe("error");
+    expect(await request.json()).toMatchObject({ model: "gpt-6.2-sol", store: false,
+      input: [{ role: "system" }, { role: "user" }] });
+    const text = outputs[calls++];
+    if (text === undefined) throw new Error("Unexpected request");
+    return Response.json({ status: "completed", output: [{ type: "reasoning" },
+      { type: "message", content: [{ type: "output_text", text }] }] });
+  }) as typeof fetch;
+  return { restore: () => { globalThis.fetch = original; }, calls: () => calls };
+}
+
+const estimate = (kcal: number, carbG: number) => JSON.stringify({ label: "TEST salad", kcal,
+  macros: { carbG, proteinG: 10, fatG: 4 }, confidence: "low", assumptions: ["Text estimate"] });
+
+test("staging text saves and corrects one meal and returns attributable set feedback", async () => {
+  const upstream = stubStagingText(estimate(200, 30), estimate(160, 20), "Rest before the next set.");
+  try {
+    await withTools("owner", false, async call => {
+      const saved = await call("estimate_meal", { description: "TEST salad", requestId: "meal-1", occurredAt: "2026-11-06T16:25:00Z" });
+      expect(saved.meta.source).toBe("gpt-6.2-sol");
+      expect(saved.data.result.daily.kcal).toBe(200);
+      const mealId = saved.data.result.meal.id;
+      await call("correct_meal", { mealId, description: "TEST smaller portion", requestId: "meal-edit-1" });
+      const totals = (await call("get_daily_nutrition")).data;
+      expect(totals.kcal).toBe(160);
+      expect(totals.macros).toEqual({ carbG: 20, proteinG: 10, fatG: 4 });
+      expect(totals.macroEnergyPct.carb).toBeCloseTo(80 / 156 * 100);
+      expect(totals.meals).toHaveLength(1);
+      expect(totals.meals[0]).toMatchObject({ id: mealId, corrected: true });
+      const feedback = await call("set_feedback", { text: "TEST squat 60 kg x 8" });
+      expect(feedback.data).toMatchObject({ text: "Rest before the next set.", basis: "self_report", model: "gpt-6.2-sol" });
+    }, stagingTextEnv);
+    expect(upstream.calls()).toBe(3);
+  } finally { upstream.restore(); }
+});
+
+test("invalid estimate leaves the ledger unchanged", async () => {
+  const upstream = stubStagingText("not an estimate");
+  try {
+    await withTools("owner", false, async call => {
+      const result = await call("estimate_meal", { description: "TEST salad", requestId: "bad-meal" }, false);
+      expect(result.error.code).toBe("UPSTREAM_ERROR");
+      expect(savedLedger()).toEqual([]);
+    }, stagingTextEnv);
+    expect(upstream.calls()).toBe(1);
+  } finally { upstream.restore(); }
+});
+
+test("staging without its own key refuses the request even if an A.X key exists", async () => {
+  const upstream = stubStagingText();
+  try {
+    await withTools("owner", false, async call => {
+      const result = await call("set_feedback", { text: "TEST squat" }, false);
+      expect(result.error.code).toBe("NOT_CONNECTED");
+    }, { ...stagingTextEnv, PTBOOK_STAGING_MODEL_API_KEY: undefined, PTBOOK_AX_KEY: "unused-test-key" });
+    expect(upstream.calls()).toBe(0);
+  } finally { upstream.restore(); }
 });

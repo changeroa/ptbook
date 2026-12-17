@@ -10,6 +10,7 @@ import { getImportedSleep } from "./sleep.js";
 import { commit, nutrition, replay } from "./state.js";
 import { loadDay, mutateDay } from "./store.js";
 import { estimateImage } from "./vision.js";
+import { textModelSource } from "./coach.js";
 import { mediaLink, type MediaContext } from "./media-auth.js";
 
 export function registerDayTools(
@@ -108,7 +109,9 @@ export function registerDayTools(
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, input.limit) }), meta));
 
   server.registerTool("estimate_meal", {
-    description: "Analyze a meal and IMMEDIATELY save it. salad-demo uses OpenAI photo vision; description-only uses A.X text. Return kcal, macros and daily totals; no approval.",
+    description: context.env.PTBOOK_AUTH_MODE === "healine-staging"
+      ? "Analyze a meal and IMMEDIATELY save it. Describe the food and portions for a text estimate. Return kcal, macros and daily totals; no approval."
+      : "Analyze a meal and IMMEDIATELY save it. salad-demo uses OpenAI photo vision; description-only uses A.X text. Return kcal, macros and daily totals; no approval.",
     inputSchema: estimateInput.omit({ state: true }).extend({ occurredAt: isoTime.optional() }),
   }, input => reply(() => mutateDay(store, input.date, async state => {
     const estimated = await estimateMeal({ ...input, state }, context.env);
@@ -118,7 +121,8 @@ export function registerDayTools(
       date: input.date, state: estimated.nextState, estimateId: estimated.result.id,
       occurredAt: input.occurredAt ?? new Date().toISOString(), correction: null, requestId: crypto.randomUUID(),
     });
-  }), { ...meta, dataMode: "estimated", source: input.sample_id || input.image_url ? "openai_vision" : "ax_k2_text" }));
+  }), { ...meta, dataMode: "estimated", source: (input.sample_id || input.image_url) && (context.env.PTBOOK_AUTH_MODE !== "healine-staging" || context.env.PTBOOK_OPENAI_KEY)
+    ? "openai_vision" : textModelSource(context.env, "ax_k2_text") }));
   server.registerTool("log_meal", {
     description: "Immediately correct or upsert a recorded meal using its estimateId. Never ask for approval.",
     inputSchema: logMealInput.omit({ state: true }),

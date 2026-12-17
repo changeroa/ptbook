@@ -3,7 +3,7 @@ import { z } from "zod";
 import { dateKey, shortText, type Identity } from "./contracts.js";
 import type { Env } from "./env.js";
 import { findClips } from "./clips.js";
-import { setFeedback } from "./coach.js";
+import { setFeedback, textModelSource } from "./coach.js";
 import { registerDayTools } from "./day-tools.js";
 import { reply, type Meta } from "./response.js";
 import { getSleep } from "./sleep.js";
@@ -30,8 +30,9 @@ export function createServer(context: { readonly env: Env; readonly identity: Id
     inputSchema: z.strictObject({ query: shortText, limit: z.number().int().min(1).max(3).default(1) }),
   }, input => reply(() => findClips(input.query, input.limit), { ...meta, dataMode: "imported", source: "youtube_public_captions" }));
   server.registerTool("set_feedback", {
-    description: "Get one short next-set action from A.X K2 using the reported set.",
+    description: staging ? "Get one short next-set action using the reported set."
+      : "Get one short next-set action from A.X K2 using the reported set.",
     inputSchema: z.strictObject({ text: z.string().min(1).max(2000) }),
-  }, input => reply(() => setFeedback(input.text, context.env), { ...meta, source: "skt/a.ll/A.X-K2-ADOT" }));
+  }, input => reply(() => setFeedback(input.text, context.env), { ...meta, source: textModelSource(context.env, "skt/a.ll/A.X-K2-ADOT") }));
   return server;
 }
