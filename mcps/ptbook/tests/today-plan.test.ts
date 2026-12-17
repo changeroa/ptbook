@@ -124,18 +124,19 @@ const stagingTextEnv = {
   PTBOOK_STAGING_MODEL_API_KEY: "test-only-key",
 } satisfies Partial<Env>;
 
-function stubStagingText(...outputs: string[]) {
+function stubStagingText(...outputs: (string | Response)[]) {
   const original = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     expect(request.url).toBe("https://llm.iyen.dev/v1/responses");
     expect(request.headers.get("authorization")).toBe("Bearer test-only-key");
-    expect(request.redirect).toBe("error");
+    expect(request.redirect).toBe("manual");
     expect(await request.json()).toMatchObject({ model: "gpt-6.2-sol", store: false,
       input: [{ role: "system" }, { role: "user" }] });
     const text = outputs[calls++];
     if (text === undefined) throw new Error("Unexpected request");
+    if (text instanceof Response) return text;
     return Response.json({ status: "completed", output: [{ type: "reasoning" },
       { type: "message", content: [{ type: "output_text", text }] }] });
   }) as typeof fetch;
@@ -174,6 +175,19 @@ test("invalid estimate leaves the ledger unchanged", async () => {
       const result = await call("estimate_meal", { description: "TEST salad", requestId: "bad-meal" }, false);
       expect(result.error.code).toBe("UPSTREAM_ERROR");
       expect(savedLedger()).toEqual([]);
+    }, stagingTextEnv);
+    expect(upstream.calls()).toBe(1);
+  } finally { upstream.restore(); }
+});
+
+test("staging rejects a model redirect without retrying or accepting its body", async () => {
+  const upstream = stubStagingText(Response.json({ status: "completed", output: [
+    { type: "message", content: [{ type: "output_text", text: "Must not be accepted" }] },
+  ] }, { status: 307, headers: { location: "https://redirect.example.invalid/responses" } }));
+  try {
+    await withTools("owner", false, async call => {
+      const result = await call("set_feedback", { text: "TEST squat" }, false);
+      expect(result.error.code).toBe("UPSTREAM_ERROR");
     }, stagingTextEnv);
     expect(upstream.calls()).toBe(1);
   } finally { upstream.restore(); }

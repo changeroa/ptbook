@@ -30,9 +30,10 @@ async function stagingText(prompt: Prompt, env: Env) {
     throw new DomainError("NOT_CONNECTED", "Staging text model has not been configured with the approved endpoint.");
   }
   try {
-    const raw = await ky.post(`${baseUrl}/responses`, {
+    const response = await ky.post(`${baseUrl}/responses`, {
       headers: { authorization: `Bearer ${apiKey}` },
-      timeout: 25_000, retry: 0, redirect: "error",
+      // Block redirects without requiring Workers' fetch_redirect_error flag.
+      timeout: 25_000, retry: 0, redirect: "manual", throwHttpErrors: false,
       json: {
         model,
         store: false,
@@ -42,12 +43,14 @@ async function stagingText(prompt: Prompt, env: Env) {
           { role: "user", content: [{ type: "input_text", text: prompt.text }] },
         ],
       },
-    }).json<unknown>();
-    const result = stagingResponse.parse(raw);
-    const text = result.output.filter(item => item.type === "message")
-      .flatMap(item => item.content ?? [])
-      .filter(part => part.type === "output_text").map(part => part.text ?? "").join("").trim();
-    if (text) return text;
+    });
+    if (response.ok) {
+      const result = stagingResponse.parse(await response.json());
+      const text = result.output.filter(item => item.type === "message")
+        .flatMap(item => item.content ?? [])
+        .filter(part => part.type === "output_text").map(part => part.text ?? "").join("").trim();
+      if (text) return text;
+    }
   } catch {
     // Do not expose upstream response details over MCP.
   }
