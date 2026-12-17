@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { Env } from "../src/env.js";
-import { getImportedSleep } from "../src/sleep.js";
+import { getImportedSleep, getSleep } from "../src/sleep.js";
 
 test("staging sleep reads only synthetic fixtures, without the production tables", async () => {
   using db = new Database(":memory:");
@@ -14,6 +14,7 @@ test("staging sleep reads only synthetic fixtures, without the production tables
   const env = { DB, PTBOOK_AUTH_MODE: "healine-staging" } as Env;
   const identity = { kind: "owner", subject: "staging-tester" } as const;
   const context = { env, identity };
-  expect((await getImportedSleep("2026-11-07", context)).totalMinutes).toBe(320);
-  expect(getImportedSleep("2026-11-05", context)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await getSleep("2026-11-07", context)).totalMinutes).toBe(320);
+  await expect(getSleep("2026-12-17", context)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(getImportedSleep("2026-11-07", context)).rejects.toMatchObject({ code: "NOT_CONNECTED" });
 });

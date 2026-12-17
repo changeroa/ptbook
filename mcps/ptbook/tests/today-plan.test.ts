@@ -8,6 +8,7 @@ import { createServer } from "../src/server.js";
 const date = "2026-11-07"; // 2026-11-06T16:00:00Z belongs to November 7 in KST.
 const db = new Database(":memory:");
 db.exec(await Bun.file(new URL("../migrations/0001_day_state.sql", import.meta.url)).text());
+db.exec(await Bun.file(new URL("../fixtures/staging-sleep.sql", import.meta.url)).text());
 db.exec(`
   CREATE TABLE data_source (id INTEGER, user_id TEXT);
   CREATE TABLE event_record (id INTEGER, data_source_id INTEGER, end_datetime TEXT, category TEXT);
@@ -90,6 +91,19 @@ test("short example sleep is still displayed as sample but does not change store
     expect(targets(saved)).toEqual([3, 3, 3]);
     expect(saved.sleepDate).toBeNull();
   });
+});
+
+test("staging owner sees seeded sleep as example without changing the stored plan targets", async () => {
+  await withTools("owner", true, async call => {
+    const example = await call("get_sleep");
+    expect(example.meta).toMatchObject({ dataMode: "sample", source: "synthetic_staging_fixture" });
+    expect(example.data.totalMinutes).toBe(320);
+    expect((await call("get_sleep", { date: "2026-12-17" }, false)).error.code).toBe("NOT_FOUND");
+    await call("get_today_plan", { requestId: "staging-plan" });
+    const saved = (await call("get_workout_plan")).data.plan;
+    expect(targets(saved)).toEqual([3, 3, 3]);
+    expect(saved.sleepDate).toBeNull();
+  }, { PTBOOK_AUTH_MODE: "healine-staging" });
 });
 
 test("imported short sleep can adjust the plan; a repeat on the KST date preserves targets and progress", async () => {

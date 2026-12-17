@@ -17,10 +17,11 @@ export function createServer(context: { readonly env: Env; readonly identity: Id
   registerMediaTools(server, context);
   const staging = context.env.PTBOOK_AUTH_MODE === "healine-staging";
   server.registerTool("get_sleep", {
-    description: "Read imported owner sleep or separate demo sleep for other users.",
+    description: staging ? "Read synthetic example sleep for this KST date, not personal sleep."
+      : "Read imported owner sleep or separate demo sleep for other users.",
     inputSchema: z.strictObject({ date: dateKey }),
   }, ({ date }) => reply(() => getSleep(date, context), {
-    ...meta, dataMode: context.identity.kind === "owner" ? "imported" : "sample",
+    ...meta, dataMode: !staging && context.identity.kind === "owner" ? "imported" : "sample",
     source: staging ? "synthetic_staging_fixture"
       : context.identity.kind === "owner" ? "healine_d1_dump" : "illustrative_sleep_sample",
     asOf: !staging && context.identity.kind === "owner" ? context.env.PTBOOK_DUMP_AS_OF : meta.asOf,
