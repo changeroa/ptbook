@@ -33,6 +33,16 @@ export async function getImportedSleep(
   if (context.identity.kind !== "owner") {
     throw new DomainError("NOT_CONNECTED", "Imported sleep is not connected for this account.");
   }
+  if (context.env.PTBOOK_AUTH_MODE === "healine-staging") {
+    const fixture = await context.env.DB.prepare(`
+      SELECT totalMinutes, deepMinutes, remMinutes, efficiencyPct, NULL AS stagesJson
+      FROM ptbook_staging_sleep_fixture WHERE date = ?
+    `).bind(date).first();
+    if (!fixture) throw new DomainError("NOT_FOUND", "No synthetic staging sleep fixture for this date.");
+    const row = rowSchema.parse(fixture);
+    return sleep.parse({ date, totalMinutes: row.totalMinutes, deepMinutes: row.deepMinutes,
+      remMinutes: row.remMinutes, efficiencyPct: row.efficiencyPct, stages: null });
+  }
   if (date < "2026-11-01" || date > "2026-11-07") {
     throw new DomainError("NOT_FOUND", "Imported sleep covers only 2026-11-01 through 2026-11-07 KST.");
   }

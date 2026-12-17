@@ -5,6 +5,9 @@ export type Env = {
   readonly PTBOOK_AX_KEY?: string;
   readonly PTBOOK_OPENAI_KEY?: string;
   readonly PTBOOK_ADMIN_TOKEN?: string;
+  readonly PTBOOK_AUTH_MODE?: "healine-staging";
+  readonly PTBOOK_STAGING_JWT_SECRET?: string;
+  readonly PTBOOK_STAGING_ALLOWED_SUB?: string;
   readonly PTBOOK_APP_ID?: string;
   readonly PTBOOK_OWNER_SUB?: string;
   readonly PTBOOK_HEALINE_SUB?: string;
