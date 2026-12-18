@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ptbook-staging",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "ptbook-staging-media" }],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ptbook-staging",
+      "database_id": "8e73d4d7-c696-4dc1-9779-f77b279eb78f"
+    }
+  ],
+  "vars": {
+    "PTBOOK_AUTH_MODE": "healine-staging",
+    "PTBOOK_STAGING_MODEL_BASE_URL": "https://llm.iyen.dev/v1",
+    "PTBOOK_STAGING_MODEL": "gpt-6.2-sol",
+    "PTBOOK_VISION_MODEL": "gpt-4.1-mini",
+    "PTBOOK_DUMP_AS_OF": ""
+  }
+}

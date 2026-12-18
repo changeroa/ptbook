@@ -6,10 +6,11 @@ import { estimateInput, estimateMeal, logMeal, logMealInput } from "./meals.js";
 import { applyPlan, proposeInput, proposePlan, updateProgress } from "./plans.js";
 import { reply, type Meta } from "./response.js";
 import { logSet, logSetInput } from "./sets.js";
-import { getSleep } from "./sleep.js";
+import { getImportedSleep } from "./sleep.js";
 import { commit, nutrition, replay } from "./state.js";
 import { loadDay, mutateDay } from "./store.js";
 import { estimateImage } from "./vision.js";
+import { textModelSource } from "./coach.js";
 import { mediaLink, type MediaContext } from "./media-auth.js";
 
 export function registerDayTools(
@@ -47,9 +48,9 @@ export function registerDayTools(
   const today = (input: z.infer<typeof planInput>) => reply(() => mutateDay(store, input.date, async state => {
     if (state.plan) return { result: { plan: state.plan, progress: progress(state) }, nextState: state };
     let sleep = null;
-    try { sleep = await getSleep(input.date, context); }
+    try { sleep = await getImportedSleep(input.date, context); }
     catch (error) {
-      if (!(error instanceof DomainError && error.code === "NOT_FOUND")) throw error;
+      if (!(error instanceof DomainError && (error.code === "NOT_FOUND" || error.code === "NOT_CONNECTED"))) throw error;
     }
     const proposed = proposePlan({ ...input, state }, sleep);
     const applied = applyPlan({
@@ -60,7 +61,7 @@ export function registerDayTools(
   }), meta);
   for (const name of ["get_today_plan", "propose_workout_plan"]) {
     server.registerTool(name, {
-      description: "Create and immediately save/apply today's sleep-adjusted plan. Existing plans are returned unchanged. No approval step.",
+      description: "Create and immediately save/apply today's plan. Only imported sleep can adjust targets. Existing plans are returned unchanged. No approval step.",
       inputSchema: planInput,
     }, today);
   }
@@ -108,7 +109,9 @@ export function registerDayTools(
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, input.limit) }), meta));
 
   server.registerTool("estimate_meal", {
-    description: "Analyze a meal and IMMEDIATELY save it. salad-demo uses OpenAI photo vision; description-only uses A.X text. Return kcal, macros and daily totals; no approval.",
+    description: context.env.PTBOOK_AUTH_MODE === "healine-staging"
+      ? "Analyze a meal and IMMEDIATELY save it. Describe the food and portions for a text estimate. Return kcal, macros and daily totals; no approval."
+      : "Analyze a meal and IMMEDIATELY save it. salad-demo uses OpenAI photo vision; description-only uses A.X text. Return kcal, macros and daily totals; no approval.",
     inputSchema: estimateInput.omit({ state: true }).extend({ occurredAt: isoTime.optional() }),
   }, input => reply(() => mutateDay(store, input.date, async state => {
     const estimated = await estimateMeal({ ...input, state }, context.env);
@@ -118,7 +121,8 @@ export function registerDayTools(
       date: input.date, state: estimated.nextState, estimateId: estimated.result.id,
       occurredAt: input.occurredAt ?? new Date().toISOString(), correction: null, requestId: crypto.randomUUID(),
     });
-  }), { ...meta, dataMode: "estimated", source: input.sample_id || input.image_url ? "openai_vision" : "ax_k2_text" }));
+  }), { ...meta, dataMode: "estimated", source: (input.sample_id || input.image_url) && (context.env.PTBOOK_AUTH_MODE !== "healine-staging" || context.env.PTBOOK_OPENAI_KEY)
+    ? "openai_vision" : textModelSource(context.env, "ax_k2_text") }));
   server.registerTool("log_meal", {
     description: "Immediately correct or upsert a recorded meal using its estimateId. Never ask for approval.",
     inputSchema: logMealInput.omit({ state: true }),
